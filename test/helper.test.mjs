@@ -184,6 +184,11 @@ test("reports the settings it resolved", () => {
   assert.deepEqual(out.config, { workspace, workDir: join(workspace, ".work"), prFolder: "PR-{pr}", review: "*code-review.md" });
 });
 
+test("finds a PR's review file, or says there is none yet", () => {
+  assert.deepEqual(helper("find", "42"), { ok: true, review: join(workspace, ".work", "PR-42", "30-code-review.md") });
+  assert.deepEqual(helper("find", "43"), { ok: true, review: null });
+});
+
 test("follows another project's folders and review file name from its config file", () => {
   const config = join(root, "other.json");
   const other = join(root, "other");

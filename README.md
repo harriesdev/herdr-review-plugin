@@ -30,6 +30,23 @@ with the current folder as the workspace and the default folders. `--workspace` 
 
 Run it again after you change anything in `mod/` or `panel/`. Installing reloads open panels.
 
+### From another computer
+
+When the reviews live on one machine and you use Herdr on another that has it as a machine (added
+in Settings → Machines, over ssh), install on the first machine as above. Then install on the
+other one with `--machine`:
+
+```sh
+path/to/herdr-review/install.sh --machine <name> --helper <helper path> --node <node path>
+```
+
+`<name>` is the machine's name in Herdr: the `machine` of its spaces in `herdr-app ls`. The install
+on the first machine prints the `--helper` and `--node` paths to use. The mods then run the helper
+on that machine through herdr-core: the reviews, git, az and the comments all stay there, and this
+computer only draws the panel. It needs no Node, az or `herdr-review/config.json` of its own, except
+that `--layout` needs Node. On Windows, run it from Git Bash; set `HERDR_APP_HOME` if Herdr's home
+isn't `~/.config/herdr-app`.
+
 ## Use
 
 ### The Changes panel (`pr-changes`)
@@ -95,12 +112,14 @@ between unified and split), `pr-review.reload`.
 
 ## How it works
 
-`mod/` is the Herdr view. It does no Azure DevOps or git work itself: it calls
-`bin/pr-review.mjs`, which prints one JSON object per command.
+`mod/` is the Herdr view. It does no Azure DevOps, git or file work itself: it calls
+`bin/pr-review.mjs`, which prints one JSON object per command, and reads the comments file. It does
+both on the machine named in `mods/pr-review/config.json` (`machine`; none means this one).
 
 | Command | What it does |
 |---|---|
 | `list` | the reviews in the work folder |
+| `find <pr>` | the path of the PR's review file, or null while there is none (the panel polls it) |
 | `load <pr> [--no-fetch]` | reads the PR with `az repos pr show`, fetches its branches in the local clone (`<workspace>/<repo>`, else `repo` in the PR's folder), and diffs the merge base with the PR's latest commit. Reads your earlier threads on the PR |
 | `save <pr> <json>` | saves the comments' text, approval and your own comments |
 | `post <pr>` | posts the approved comments with `az devops invoke` (pullRequestThreads, api 7.1) |

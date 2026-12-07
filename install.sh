@@ -11,17 +11,44 @@ node_bin="$(command -v node || true)"
 with_layout=0
 workspace=""
 az_dir=""
-usage="usage: install.sh [--workspace <folder>] [--az-config-dir <folder>] [--layout]"
+machine=""
+remote_helper=""
+remote_node=""
+usage="usage: install.sh [--workspace <folder>] [--az-config-dir <folder>] [--layout]
+       install.sh --machine <name> --helper <path> [--node <path>] [--layout]"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --layout) with_layout=1; shift ;;
-    --workspace) [[ $# -ge 2 ]] || { echo "$usage" >&2; exit 1; }; workspace="$(cd "$2" && pwd)"; shift 2 ;;
-    --az-config-dir) [[ $# -ge 2 ]] || { echo "$usage" >&2; exit 1; }; az_dir="$2"; shift 2 ;;
+    --workspace|--az-config-dir|--machine|--helper|--node)
+      [[ $# -ge 2 ]] || { echo "$usage" >&2; exit 1; }
+      case "$1" in
+        --workspace) workspace="$(cd "$2" && pwd)" ;;
+        --az-config-dir) az_dir="$2" ;;
+        --machine) machine="$2" ;;
+        --helper) remote_helper="$2" ;;
+        --node) remote_node="$2" ;;
+      esac
+      shift 2 ;;
     *) echo "$usage" >&2; exit 1 ;;
   esac
 done
 
-if [[ -z "$node_bin" ]]; then
+json() {
+  local text="${1//\\/\\\\}"
+  printf '"%s"' "${text//\"/\\\"}"
+}
+
+if [[ -n "$machine" ]]; then
+  if [[ -z "$remote_helper" || -n "$workspace" || -n "$az_dir" ]]; then
+    echo "With --machine, give --helper (and --node if node isn't on that machine's PATH); set the workspace there." >&2
+    echo "$usage" >&2
+    exit 1
+  fi
+elif [[ -n "$remote_helper" || -n "$remote_node" ]]; then
+  echo "--helper and --node are for --machine" >&2
+  exit 1
+fi
+if [[ -z "$machine" || "$with_layout" == 1 ]] && [[ -z "$node_bin" ]]; then
   echo "node isn't on PATH; install Node 20 or newer first" >&2
   exit 1
 fi
@@ -30,7 +57,7 @@ if [[ ! -d "$app_home" ]]; then
   exit 1
 fi
 
-if [[ ! -f "$here/config.json" || -n "$workspace" || -n "$az_dir" ]]; then
+if [[ -z "$machine" ]] && [[ ! -f "$here/config.json" || -n "$workspace" || -n "$az_dir" ]]; then
   if [[ ! -f "$here/config.json" && -z "$workspace" ]]; then workspace="$PWD"; fi
   CONFIG="$here/config.json" WORKSPACE="$workspace" AZ_DIR="$az_dir" "$node_bin" -e '
     const fs = require("fs");
@@ -45,16 +72,28 @@ if [[ ! -f "$here/config.json" || -n "$workspace" || -n "$az_dir" ]]; then
 fi
 
 mkdir -p "$tab_mod" "$panel_mod"
-cp "$here/mod/main.js" "$here/mod/review.js" "$here/mod/rows.js" "$here/mod/paths.js" "$here/mod/mod.json" "$tab_mod/"
-cp "$here/panel/main.js" "$here/panel/tabs.js" "$here/panel/worktree.js" "$here/panel/mod.json" "$here/panel/LICENSE-herdr" "$here/mod/review.js" "$here/mod/rows.js" "$here/mod/paths.js" "$panel_mod/"
+cp "$here/mod/main.js" "$here/mod/review.js" "$here/mod/rows.js" "$here/mod/paths.js" "$here/mod/host.js" "$here/mod/mod.json" "$tab_mod/"
+cp "$here/panel/main.js" "$here/panel/tabs.js" "$here/panel/worktree.js" "$here/panel/mod.json" "$here/panel/LICENSE-herdr" "$here/mod/review.js" "$here/mod/rows.js" "$here/mod/paths.js" "$here/mod/host.js" "$panel_mod/"
 cp "$here/THIRD-PARTY-NOTICES" "$panel_mod/"
-HELPER="$here/bin/pr-review.mjs" NODE="$node_bin" "$node_bin" -e '
-  process.stdout.write(JSON.stringify({ helper: process.env.HELPER, node: process.env.NODE }, null, 2) + "\n");
-' > "$tab_mod/config.json"
+if [[ -n "$machine" ]]; then
+  printf '{\n  "machine": %s,\n  "helper": %s,\n  "node": %s\n}\n' "$(json "$machine")" "$(json "$remote_helper")" "$(json "${remote_node:-node}")" > "$tab_mod/config.json"
+else
+  printf '{\n  "helper": %s,\n  "node": %s\n}\n' "$(json "$here/bin/pr-review.mjs")" "$(json "$node_bin")" > "$tab_mod/config.json"
+fi
 
-herdr-app check "$tab_mod"
-herdr-app check "$panel_mod"
+if command -v herdr-app > /dev/null; then
+  herdr-app check "$tab_mod"
+  herdr-app check "$panel_mod"
+else
+  echo "herdr-app isn't on PATH, so the mods weren't checked; Herdr loads them when it next opens them" >&2
+fi
 echo "Installed pr-review (command palette: PR reviews) and pr-changes in $app_home/mods"
+if [[ -n "$machine" ]]; then
+  echo "They run the helper on $machine: $remote_helper"
+else
+  echo "To show these reviews in Herdr on another computer that has this one as a machine, run there:"
+  echo "  install.sh --machine <this machine's name in Herdr> --helper $here/bin/pr-review.mjs --node $node_bin"
+fi
 
 if [[ "$with_layout" == 1 ]]; then
   if [[ ! -f "$layout_file" ]]; then

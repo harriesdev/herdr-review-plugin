@@ -14,6 +14,7 @@ import { run } from "../lib/run.mjs";
 const USAGE = `pr-review <command>
   list                 the reviews in the work folder, newest first
   config               the settings in use: workspace, work folder, PR folder and review file patterns
+  find <pr>            the path of the PR's review file, or null when there is none yet
   load <pr> [--no-fetch]  the PR, its diff and the review's comments (creates the sidecar)
   save <pr> <json>     replace the comments in the sidecar with a JSON list
   post <pr>            post the approved comments that aren't posted yet
@@ -194,6 +195,7 @@ async function main(argv) {
   const config = loadConfig();
   switch (command) {
     case "list": return list(config);
+    case "find": return { review: reviewPath(config, prNumber(rest[0])) };
     case "config": return { config: { workspace: config.workspace, workDir: config.workDir, prFolder: config.prFolder, review: config.review } };
     case "load": return load(config, prNumber(rest[0]), { fetch: !rest.includes("--no-fetch") });
     case "save": return save(config, prNumber(rest[0]), rest[1] ?? "");

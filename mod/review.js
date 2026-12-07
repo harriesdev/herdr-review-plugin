@@ -1,8 +1,8 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, EditorState, Editor, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { exec, readTextFile, appHome, theme, settings, props, checking, nextCommand, run, spaces } from "herdr";
-import { readdir } from "fs/promises";
-import { prFolderName, pickReview } from "./paths.js";
+import { exec, readTextFile, appHome, theme, settings, props, checking, nextCommand, run, spaces, window } from "herdr";
+import { prFolderName } from "./paths.js";
+import { opener } from "./host.js";
 import { unifiedRows, splitRows, rowIndex, layoutItems, clickTarget, commentSpan, wrappedLines, firstChange, changeMarks } from "./rows.js";
 
 const SEVERITY = {
@@ -103,6 +103,10 @@ export class PrReview extends View {
     return this.cfg?.workDir && this.cfg?.prFolder ? `${this.cfg.workDir}/${prFolderName(this.cfg.prFolder, pr)}` : "the work folder";
   }
 
+  machine() {
+    return this.cfg?.machine || null;
+  }
+
   idle(pr) {
     return this.data?.pr.id === pr && !this.busy && !this.editor && !this.dirty?.has(pr) && !this.savingPrs?.has(pr);
   }
@@ -111,7 +115,7 @@ export class PrReview extends View {
     const pr = this.data?.pr.id;
     const path = this.data?.paths?.state;
     if (!pr || !path || !this.idle(pr)) return false;
-    const text = await readTextFile(path).catch(() => null);
+    const text = await readTextFile(path, { on: this.machine() }).catch(() => null);
     let comments = null;
     try { comments = text ? JSON.parse(text).comments : null; } catch { comments = null; }
     if (!Array.isArray(comments) || !this.idle(pr) || JSON.stringify(comments) === JSON.stringify(this.comments)) return false;
@@ -135,7 +139,7 @@ export class PrReview extends View {
   }
 
   async call(args, timeout = 180000) {
-    const result = await exec(this.cfg.node || "node", [this.cfg.helper, ...args], { timeout });
+    const result = await exec(this.cfg.node || "node", [this.cfg.helper, ...args], { timeout, on: this.machine() });
     let out = null;
     try { out = JSON.parse(result.stdout.trim().split("\n").pop()); } catch { out = null; }
     if (!out) throw new Error((result.stderr || result.stdout || `pr-review exited with ${result.code}`).trim().slice(0, 600));
@@ -219,7 +223,7 @@ export class PrReview extends View {
     cx.spawn(async (cx) => {
       while (!this.cfg && !this.cfgError) await cx.sleep(50);
       if (this.cfgError || this.wantPr !== pr) return;
-      const review = () => readdir(this.prFolder(pr)).then((names) => pickReview(names, this.cfg.review)).catch(() => null);
+      const review = () => this.call(["find", String(pr)], 30000).then((out) => out.review).catch(() => null);
       while (this.wantPr === pr && !(await review())) {
         if (this.waiting !== pr) { this.waiting = pr; this.busy = null; cx.notify(); }
         await cx.sleep(5000);
@@ -488,7 +492,7 @@ export class PrReview extends View {
   }
 
   openInBrowser() {
-    if (this.data?.pr.url) exec("xdg-open", [this.data.pr.url]).catch(() => {});
+    if (this.data?.pr.url) exec(...opener(window()?.platform, this.data.pr.url)).catch(() => {});
   }
 
   render(cx) {
