@@ -44,8 +44,45 @@ path/to/herdr-review/install.sh --machine <name> --helper <helper path> --node <
 on the first machine prints the `--helper` and `--node` paths to use. The mods then run the helper
 on that machine through herdr-core: the reviews, git, az and the comments all stay there, and this
 computer only draws the panel. It needs no Node, az or `herdr-review/config.json` of its own, except
-that `--layout` needs Node. On Windows, run it from Git Bash; set `HERDR_APP_HOME` if Herdr's home
-isn't `~/.config/herdr-app`.
+that `--layout` needs Node.
+
+When Node on the first machine comes from a version manager such as nvm, pass its full path as
+`--node`: commands Herdr runs on another machine may not load your shell's PATH. After you upgrade
+Node there, install again with the new path.
+
+#### Windows, with the reviews on a Linux or macOS machine
+
+1. In Herdr on Windows, add the machine that has the reviews (Settings → Machines) and open a space
+   on it.
+2. On that machine, install as above, from the workspace. The last lines it prints are the
+   command to run on Windows, with its `--helper` and `--node` paths filled in:
+
+   ```sh
+   cd ~/Projects/my-project
+   path/to/herdr-review/install.sh
+   ```
+
+3. On Windows, find the machine's name in Herdr: run `herdr-app ls` and look at the `machine` field
+   of that space.
+4. On Windows, in Git Bash (it comes with Git for Windows), clone this repo and install with the
+   command from step 2 and the name from step 3:
+
+   ```sh
+   git clone https://github.com/harriesdev/herdr-review-plugin.git
+   bash herdr-review-plugin/install.sh --machine <name> \
+     --helper /home/you/Projects/my-project/herdr-review/bin/pr-review.mjs \
+     --node /home/you/.nvm/versions/node/v22.14.0/bin/node
+   ```
+
+   If Herdr's home on Windows isn't `~/.config/herdr-app`, set it first:
+   `export HERDR_APP_HOME=<Herdr's home>`. Add `--layout` for the layout whose Changes button opens
+   `pr-changes`; that needs Node on Windows.
+5. In Herdr on Windows, open **PR reviews** from the command palette. It lists the reviews on the
+   other machine. A tab named `PR <n>` or `Review PR <n>` shows that PR's review in Changes, in
+   any space.
+
+To update, `git pull` and install again on both machines: on the reviews' machine as in step 2, on
+Windows with the same command as in step 4.
 
 ## Use
 
