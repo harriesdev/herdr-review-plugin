@@ -342,7 +342,8 @@ export class PrReview extends View {
     }
     this.rebuild();
     const at = this.items.findIndex((it) => it.key === `c:${id}`);
-    if (at >= 0) this.scroll.scroll_to_item(at, "center");
+    if (at < 0) { this.openComment(id, cx); return; }
+    this.scroll.scroll_to_item(at, "center");
     cx.notify();
   }
 
