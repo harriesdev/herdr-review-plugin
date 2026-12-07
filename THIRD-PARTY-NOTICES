@@ -1,0 +1,13 @@
+Third-party notices
+===================
+
+Herdr "changes" mod (Apache License 2.0)
+----------------------------------------
+
+panel/worktree.js is a copy of main.js from the "changes" mod that ships with
+the Herdr desktop app (https://herdr.dev), herdr-app 0.1.19. The only change is
+that the view is exported as `Worktree` instead of as the default export, so
+panel/main.js can show it on tabs that aren't PR reviews.
+
+That file remains under the Apache License, Version 2.0, whose full text is in
+panel/LICENSE-herdr.

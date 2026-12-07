@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "version": "0.1.0",
+  "palette": [
+    {
+      "title": "PR reviews",
+      "command": "tab.new",
+      "args": { "name": "PR reviews", "mod": "pr-review" },
+      "words": "pull request review comments approve post azure devops"
+    }
+  ]
+}

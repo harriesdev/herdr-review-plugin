@@ -1,0 +1,16 @@
+{
+  "name": "herdr-review",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Herdr panel for checking an agent's pull request review, approving its comments one by one, and posting them to Azure DevOps",
+  "type": "module",
+  "bin": {
+    "pr-review": "bin/pr-review.mjs"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
