@@ -54,10 +54,76 @@ export function splitRows(lines) {
   return rows;
 }
 
-export function rowIndex(rows, side, line) {
+export function rowIndex(rows, side, line, path) {
   if (!line) return -1;
   const key = side === "left" ? "left" : "right";
-  return rows.findIndex((row) => row[key] === line && (side === "left" ? row.kind === "-" || row.leftKind === "-" || row.kind === " " : true));
+  return rows.findIndex((row) => (path === undefined || row.path === path) && row[key] === line && (side === "left" ? row.kind === "-" || row.leftKind === "-" || row.kind === " " : true));
+}
+
+const CONTEXT = 3;
+
+export function allFilesRows(files, comments, context = CONTEXT) {
+  const rows = [];
+  for (const file of files) {
+    rows.push({ kind: "file", path: file.path, file });
+    if (file.binary) {
+      rows.push({ kind: "note", path: file.path, text: "Binary file" });
+      continue;
+    }
+    const own = splitRows(file.lines ?? []).filter((row) => row.kind !== "@");
+    const keep = own.map(() => false);
+    const show = (i) => {
+      for (let j = Math.max(0, i - context); j <= Math.min(own.length - 1, i + context); j++) keep[j] = true;
+    };
+    own.forEach((row, i) => { if (row.kind === "~") show(i); });
+    for (const comment of comments) {
+      if (comment.path !== file.path || !comment.line) continue;
+      for (let line = comment.line; line <= Math.max(comment.line, comment.endLine ?? comment.line); line++) {
+        const i = rowIndex(own, comment.side, line);
+        if (i >= 0) show(i);
+      }
+    }
+    let hidden = 0;
+    const fold = () => {
+      if (hidden) rows.push({ kind: "gap", path: file.path, count: hidden });
+      hidden = 0;
+    };
+    own.forEach((row, i) => {
+      if (!keep[i]) { hidden++; return; }
+      fold();
+      rows.push({ ...row, path: file.path });
+    });
+    fold();
+  }
+  return rows;
+}
+
+export function allFilesItems(rows, comments, sizeOf) {
+  const headers = new Map();
+  rows.forEach((row, i) => { if (row.kind === "file") headers.set(row.path, i); });
+  const under = new Map();
+  for (const comment of comments) {
+    if (!comment.path || !headers.has(comment.path)) continue;
+    const end = comment.endLine && comment.endLine >= (comment.line ?? 0) ? comment.endLine : comment.line;
+    const at = rowIndex(rows, comment.side, end, comment.path);
+    const i = at < 0 ? headers.get(comment.path) : at;
+    (under.get(i) ?? under.set(i, []).get(i)).push({ comment, outside: at < 0 && Boolean(comment.line) });
+  }
+  const items = [];
+  rows.forEach((row, i) => {
+    items.push({ key: `r:${i}`, kind: "row", i });
+    for (const { comment, outside } of under.get(i) ?? []) items.push({ key: `c:${comment.id}`, kind: "comment", comment, outside, height: sizeOf(comment) });
+  });
+  return items;
+}
+
+export function itemAt(sizes, y) {
+  let top = 0;
+  for (let i = 0; i < sizes.length; i++) {
+    top += sizes[i];
+    if (y < top) return i;
+  }
+  return Math.max(0, sizes.length - 1);
 }
 
 export function commentSpan(comment) {
@@ -119,7 +185,7 @@ export function changeMarks(rows, items, sizes) {
 }
 
 export function clickTarget(row, view) {
-  if (!row || row.kind === "@") return null;
+  if (!row || ["@", "file", "gap", "note"].includes(row.kind)) return null;
   if (view === "unified") {
     if (row.kind === "-") return { side: "left", line: row.left };
     return { side: "right", line: row.right };

@@ -104,11 +104,17 @@ few seconds, except while it has an editor open or a save under way.
   load it.
 - `node herdr-review/bin/pr-review.mjs open <pr>` opens one review straight away in a new tab.
 - **Sidebar:** the PR's files, then every comment. The box next to a comment approves it for
-  posting. Click the comment to jump to it in the diff, outlined; it doesn't open the editor.
+  posting. Click the comment to jump to it in the diff, outlined; it doesn't open the editor. A
+  general comment, or one on a file that isn't in the diff, opens the editor instead.
+- **Views:** a PR opens in the split view, which lists every file one after another: each
+  change, and each commented line, with 3 lines around it, the rest folded into "⋯ n unchanged
+  lines". Scroll through the whole PR; clicking a file in the sidebar jumps to its header. The
+  unified view shows one file whole; click a file in the sidebar to switch. Narrow panels always
+  use the unified view.
 - **Diff:** click a comment card to edit it. Click a line to write your own comment on it (on a
   removed line, the comment goes on the old file). **+ General comment** adds one with no line.
   Marks beside the scrollbar show where the changes (green added, red removed, yellow changed in
-  split view) and comments (accent colour) are, when the file is longer than the pane.
+  split view) and comments (accent colour) are, when the diff is longer than the pane.
 - **Editor:** Approve (saves and approves), Save, Reset (puts back the agent's text), Delete (your
   own comments only). Ctrl+Enter saves and Esc closes.
 - **Submit · n** asks first, then posts every approved comment that isn't posted yet, each as an
@@ -180,10 +186,11 @@ and posted ones stay.
   refused until you reload and check that the comments still sit on the right lines.
 - Diff rows can't have buttons of their own: Herdr's virtual list allows one click handler for
   the whole list. That's why the one-click approve is in the sidebar and the card opens the editor.
-- No syntax highlighting. The diff shows each changed file whole and opens at its first change or
-  comment. Files over 20,000 lines are cut short.
-- A comment on a line outside the diff shows at the top of its file, marked "outside the diff". It
-  still posts to that line.
+- No syntax highlighting. The unified view opens at the file's first change or comment. Files over
+  20,000 lines are cut short.
+- A comment on a line that isn't in the file's diff shows at the top of that file, marked "outside
+  the diff". It still posts to that line.
+- Folds don't open: switch to the unified view to read the whole file.
 
 ## Tests
 

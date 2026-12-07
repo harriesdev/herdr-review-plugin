@@ -3,7 +3,7 @@ import { v_flex, h_flex, EditorState, Editor, Scrollbar, v_virtual_list, Virtual
 import { exec, readTextFile, appHome, theme, settings, props, checking, nextCommand, run, spaces, window } from "herdr";
 import { prFolderName } from "./paths.js";
 import { opener } from "./host.js";
-import { unifiedRows, splitRows, rowIndex, layoutItems, clickTarget, commentSpan, wrappedLines, firstChange, changeMarks } from "./rows.js";
+import { unifiedRows, rowIndex, layoutItems, clickTarget, commentSpan, wrappedLines, firstChange, changeMarks, allFilesRows, allFilesItems, itemAt } from "./rows.js";
 
 const SEVERITY = {
   critical: ["Critical", "ansi1"],
@@ -12,7 +12,6 @@ const SEVERITY = {
   question: ["Question", "ansi5"],
   user: ["Yours", "accent"],
 };
-const VIEW_KEY = "pr-review.view";
 const NONE = "#00000000";
 const CARD_LINES = 12;
 const LINE = 17;
@@ -30,10 +29,6 @@ function ago(ms) {
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.round(hours / 24)}d ago`;
-}
-
-function storedView() {
-  try { return localStorage.getItem(VIEW_KEY) === "split" ? "split" : "unified"; } catch { return "unified"; }
 }
 
 export class PrReview extends View {
@@ -56,7 +51,7 @@ export class PrReview extends View {
     this.cards = new Map();
     this.marked = new Set();
     this.targeted = new Set();
-    this.view = storedView();
+    this.view = "split";
     this.editor = null;
     this.confirm = null;
     this.busy = null;
@@ -195,11 +190,13 @@ export class PrReview extends View {
     this.data = entry.data;
     this.comments = entry.comments;
     this.open = entry.open;
+    if (this.viewPr !== entry.data.pr.id) { this.view = "split"; this.viewPr = entry.data.pr.id; }
     this.loadingPr = entry.data.pr.id;
     this.busy = null;
     this.waiting = null;
     this.rebuild();
-    this.scroll?.scroll_to_item(firstChange(this.rows, this.items), "center");
+    if (this.all()) this.scroll?.scroll_to_item(0, "top");
+    else this.scroll?.scroll_to_item(firstChange(this.rows, this.items), "center");
   }
 
   remember() {
@@ -285,11 +282,15 @@ export class PrReview extends View {
   }
 
   rebuild() {
-    const file = this.file();
-    const lines = file?.lines ?? [];
-    this.rows = this.shown() === "split" ? splitRows(lines) : unifiedRows(lines);
     this.cards = new Map();
-    this.items = layoutItems(this.rows, this.comments, this.open, (c) => this.cardFor(c).height);
+    const sizeOf = (c) => this.cardFor(c).height;
+    if (this.all()) {
+      this.rows = allFilesRows(this.data?.files ?? [], this.comments);
+      this.items = allFilesItems(this.rows, this.comments, sizeOf);
+    } else {
+      this.rows = unifiedRows(this.file()?.lines ?? []);
+      this.items = layoutItems(this.rows, this.comments, this.open, sizeOf);
+    }
     this.sizes = this.items.map((it) => (it.kind === "comment" ? it.height : this.row));
     this.contentHeight = this.sizes.reduce((sum, h) => sum + h, 0);
     this.marks = changeMarks(this.rows, this.items, this.sizes);
@@ -297,17 +298,21 @@ export class PrReview extends View {
     this.gutter = Math.ceil(Math.max(3, String(Math.max(0, ...this.rows.map((r) => r.right ?? r.left ?? 0))).length) * charWidth(this.fontSize)) + 10;
     this.marked = new Set();
     for (const c of this.comments) {
-      if (c.path !== this.open || !c.line) continue;
-      this.mark(this.marked, c.side, c.line, c.endLine ?? c.line);
+      if (!c.line || !this.inView(c.path)) continue;
+      this.mark(this.marked, c.path, c.side, c.line, c.endLine ?? c.line);
     }
     this.targeted = new Set();
     const target = this.editor?.new ?? (this.editor?.id ? this.comments.find((c) => c.id === this.editor.id) : null);
-    if (target?.path === this.open && target.line) this.mark(this.targeted, target.side, target.line, target.endLine ?? target.line);
+    if (target?.line && this.inView(target.path)) this.mark(this.targeted, target.path, target.side, target.line, target.endLine ?? target.line);
   }
 
-  mark(set, side, from, to) {
+  inView(path) {
+    return Boolean(path) && (this.all() || path === this.open);
+  }
+
+  mark(set, path, side, from, to) {
     for (let line = from; line <= Math.max(from, to); line++) {
-      const i = rowIndex(this.rows, side, line);
+      const i = rowIndex(this.rows, side, line, this.all() ? path : undefined);
       if (i >= 0) set.add(i);
     }
   }
@@ -316,14 +321,35 @@ export class PrReview extends View {
     return this.compact ? "unified" : this.view;
   }
 
+  all() {
+    return this.shown() === "split";
+  }
+
   setView(view, cx) {
     this.view = view;
-    try { localStorage.setItem(VIEW_KEY, view); } catch {}
     this.rebuild();
+    if (this.all()) this.scrollToFile(this.open);
+    else this.scroll.scroll_to_item(firstChange(this.rows, this.items), "center");
     cx.notify();
   }
 
+  scrollToFile(path) {
+    const at = this.items.findIndex((it) => it.kind === "row" && this.rows[it.i].kind === "file" && this.rows[it.i].path === path);
+    if (at < 0) return;
+    const zoom = Number(settings().zoom) || 1;
+    const top = this.sizes.slice(0, at).reduce((sum, h) => sum + h, 0);
+    const below = top > (this.scroll.offset().y / zoom);
+    const height = this.diffHeight ?? 0;
+    this.scroll.scroll_to_item(below && height > 0 ? Math.max(at, itemAt(this.sizes, top + height) - 1) : at, "top");
+  }
+
   openFile(path, cx) {
+    if (this.all()) {
+      this.open = path;
+      this.scrollToFile(path);
+      cx.notify();
+      return;
+    }
     if (this.open === path) return;
     this.open = path;
     if (this.editor?.new && this.editor.new.path && this.editor.new.path !== path) this.editor = null;
@@ -768,7 +794,10 @@ export class PrReview extends View {
   }
 
   diffPane(t) {
-    const file = this.file();
+    const all = this.all();
+    const file = all ? null : this.file();
+    const files = this.data?.files ?? [];
+    const title = all ? `All ${plural(files.length, "file")} · changes with 3 lines around them` : file ? (file.oldPath ? `${file.oldPath} → ${file.path}` : file.path) : "No file";
     const size = this.fontSize;
     const unified = this.shown() === "unified";
     const minWidth = unified ? Math.max(300, this.longest * charWidth(size) + this.gutter * 2 + 40) : 0;
@@ -777,8 +806,10 @@ export class PrReview extends View {
       .size_full().track_scroll(this.scroll)
       .on_item_click((key, cx) => {
         if (key.startsWith("c:")) { this.openComment(key.slice(2), cx); return; }
-        const target = clickTarget(this.rows[Number(key.slice(2))], this.shown());
-        if (target && this.open) this.newComment({ path: this.open, ...target }, cx);
+        const row = this.rows[Number(key.slice(2))];
+        const target = clickTarget(row, this.shown());
+        const path = row?.path ?? this.open;
+        if (target && path) this.newComment({ path, ...target }, cx);
       });
     return v_flex().flex_1().min_w(0).min_h(0).relative()
       .on_size_change((s, cx) => {
@@ -789,10 +820,10 @@ export class PrReview extends View {
         if (Math.abs(width - this.width) > 4) { this.width = width; this.rebuild(); cx.notify(); }
       })
       .child(h_flex().h(32).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
-        .child(div().min_w(0).truncate().font_family(codeFont()).child(file ? (file.oldPath ? `${file.oldPath} → ${file.path}` : file.path) : "No file"))
+        .child(div().min_w(0).truncate().when(!all, (e) => e.font_family(codeFont())).child(title))
         .child(div().flex_1())
         .when(Boolean(file?.truncated), (e) => e.child(div().text_size(11).text_color(t.ansi3).child("diff cut short")))
-        .when(Boolean(file), (e) => e.child(div().text_size(11).text_color(t.dim).child("Click a line to comment"))))
+        .when(Boolean(file) || (all && files.length > 0), (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(all ? "Unified shows one whole file · click a line to comment" : "Click a line to comment"))))
       .child(div().flex_1().min_h(0).relative().font_family(codeFont()).text_size(size)
         .when(Boolean(file?.binary), (e) => e.child(div().p(16).text_color(t.dim).child("Binary file")))
         .when(!file?.binary, (e) => e
@@ -806,6 +837,20 @@ export class PrReview extends View {
 
   rowElement(row, i, t) {
     const h = this.row;
+    if (row.kind === "file") {
+      const f = row.file;
+      return h_flex().w_full().h(h).flex_none().items_center().gap(8).px(12).bg(t.raised).border_t(1).border_color(t.border)
+        .font_family(settings().ui_font ?? "Geist").text_size(12)
+        .child(div().flex_none().text_color(f.status === "A" ? t.ansi2 : f.status === "D" ? t.ansi1 : f.status === "R" ? t.ansi4 : t.ansi3).child(f.status))
+        .child(div().min_w(0).truncate().font_semibold().child(f.oldPath ? `${f.oldPath} → ${f.path}` : f.path))
+        .when(f.add > 0, (e) => e.child(div().flex_none().text_size(11).text_color(t.ansi2).child(`+${f.add}`)))
+        .when(f.del > 0, (e) => e.child(div().flex_none().text_size(11).text_color(t.ansi1).child(`−${f.del}`)))
+        .when(Boolean(f.truncated), (e) => e.child(div().flex_none().text_size(11).text_color(t.ansi3).child("diff cut short")));
+    }
+    if (row.kind === "gap" || row.kind === "note") {
+      return h_flex().w_full().h(h).flex_none().items_center().px(12).bg(t.raised + "55").text_color(t.dim)
+        .child(row.kind === "gap" ? `⋯ ${plural(row.count, "unchanged line")}` : row.text);
+    }
     if (row.kind === "@") {
       return h_flex().w_full().h(h).flex_none().items_center().px(12).bg(t.raised).text_color(t.dim).child(div().truncate().child(row.text));
     }
