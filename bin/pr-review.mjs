@@ -84,10 +84,10 @@ async function load(config, pr, { fetch }) {
   ado.requireHost(config);
   const { state, review } = await currentState(config, pr);
   const info = await ado.pullRequest(config, pr);
-  const repo = git.findRepo(config, info);
+  const { repo, cloned } = await git.ensureRepo(config, info);
   const range = await git.resolveRange(repo, info, { fetch });
   const files = parseDiff(await git.diff(repo, range.base, range.head));
-  const warnings = [...range.warnings];
+  const warnings = [...(cloned ? [`${info.repo} isn't cloned in the workspace, so it was cloned into ${repo}`] : []), ...range.warnings];
   let mine = [];
   let myName = null;
   try {
